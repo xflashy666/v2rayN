@@ -18,18 +18,18 @@ public static class TofuAttestClient
     private const string WinKeyName = "v2rayN_TOFU_DeviceKey_P256";
     private static readonly Regex ApiPathRx = new(@"(/api/[A-Za-z0-9_/-]{4,96})", RegexOptions.Compiled);
 
-    public static async Task EnsureAttestedAsync(ProfileItem? node, Func<bool, string, Task>? updateFunc)
+    public static async Task<bool> EnsureAttestedAsync(ProfileItem? node, Func<bool, string, Task>? updateFunc)
     {
         if (node == null || string.IsNullOrWhiteSpace(node.Address))
-            return;
+            return true;
 
         var prefix = ExtractTofuPrefix(node);
         if (string.IsNullOrEmpty(prefix))
-            return;
+            return true;
 
         var uuid = (node.Password ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(uuid))
-            return;
+            return false;
 
         var host = node.Address.Trim();
         var (platform, osDetail) = GetPlatformAndOsDetail();
@@ -46,16 +46,16 @@ public static class TofuAttestClient
             if (chCode != 200)
             {
                 if (updateFunc != null)
-                    await updateFunc(false, $"[TOFU] Challenge failed (HTTP {chCode}): {chBody}");
-                return;
+                    await updateFunc(true, $"[TOFU] Challenge failed (HTTP {chCode}): {chBody}");
+                return false;
             }
 
             using var chDoc = JsonDocument.Parse(chBody);
             if (!chDoc.RootElement.TryGetProperty("nonce", out var nonceProp))
-                return;
+                return false;
             var nonce = nonceProp.GetString() ?? string.Empty;
             if (string.IsNullOrEmpty(nonce))
-                return;
+                return false;
 
             var msgBytes = Encoding.UTF8.GetBytes($"{uuid}:{nonce}");
             var sigBytes = signFunc(msgBytes);
@@ -85,18 +85,19 @@ public static class TofuAttestClient
 
                 if (updateFunc != null)
                     await updateFunc(false, $"[TOFU] Verified ({mode}) - {platform} ({osDetail})");
+                return true;
             }
-            else
-            {
-                if (updateFunc != null)
-                    await updateFunc(false, $"[TOFU] Rejected (HTTP {attCode}): {attBody}");
-            }
+
+            if (updateFunc != null)
+                await updateFunc(true, $"[TOFU] Rejected (HTTP {attCode}): {attBody}");
+            return false;
         }
         catch (Exception ex)
         {
             Logging.SaveLog("TofuAttestClient", ex);
             if (updateFunc != null)
-                await updateFunc(false, $"[TOFU] Warning: {ex.Message}");
+                await updateFunc(true, $"[TOFU] Blocked: {ex.Message}");
+            return false;
         }
     }
 
@@ -121,7 +122,6 @@ public static class TofuAttestClient
             return ("LPC", GetLinuxOsDetail());
         return ("LPC", RuntimeInformation.OSDescription.Trim());
     }
-
     [SupportedOSPlatform("windows")]
     private static string GetWindowsOsDetail()
     {
