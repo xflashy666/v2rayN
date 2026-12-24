@@ -1,0 +1,306 @@
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
+using ServiceLib.Models.Entities;
+
+namespace ServiceLib.Common;
+
+public static class TofuAttestClient
+{
+    private const string TofuSni = "tofu-gate.internal";
+    private const int TofuPort = 443;
+    private const string WinKeyName = "v2rayN_TOFU_DeviceKey_P256";
+    private static readonly Regex ApiPathRx = new(@"(/api/[A-Za-z0-9_/-]{4,96})", RegexOptions.Compiled);
+
+    public static async Task EnsureAttestedAsync(ProfileItem? node, Func<bool, string, Task>? updateFunc)
+    {
+        if (node == null || string.IsNullOrWhiteSpace(node.Address))
+            return;
+
+        var prefix = ExtractTofuPrefix(node);
+        if (string.IsNullOrEmpty(prefix))
+            return;
+
+        var uuid = !string.IsNullOrWhiteSpace(node.Password)
+            ? node.Password.Trim()
+            : (node.Id ?? string.Empty).Trim();
+
+        if (string.IsNullOrEmpty(uuid))
+            return;
+
+        var host = node.Address.Trim();
+        var (platform, osDetail) = GetPlatformAndOsDetail();
+
+        try
+        {
+            if (updateFunc != null)
+                await updateFunc(false, $"[TOFU] Authenticating {platform} device against {host}:{TofuPort}...");
+
+            var (pubKeyB64, signFunc) = LoadOrCreateDeviceKey();
+
+            var chReq = JsonSerializer.Serialize(new { uuid });
+            var (chCode, chBody) = await PostTofuJsonAsync(host, TofuPort, $"{prefix}/challenge", chReq);
+            if (chCode != 200)
+            {
+                if (updateFunc != null)
+                    await updateFunc(false, $"[TOFU] Challenge failed (HTTP {chCode}): {chBody}");
+                return;
+            }
+
+            using var chDoc = JsonDocument.Parse(chBody);
+            if (!chDoc.RootElement.TryGetProperty("nonce", out var nonceProp))
+                return;
+            var nonce = nonceProp.GetString() ?? string.Empty;
+            if (string.IsNullOrEmpty(nonce))
+                return;
+
+            var msgBytes = Encoding.UTF8.GetBytes($"{uuid}:{nonce}");
+            var sigBytes = signFunc(msgBytes);
+            var sigB64 = Convert.ToBase64String(sigBytes);
+
+            var attReq = JsonSerializer.Serialize(new
+            {
+                uuid,
+                nonce,
+                pubkey = pubKeyB64,
+                signature = sigB64,
+                platform,
+                os_detail = osDetail
+            });
+
+            var (attCode, attBody) = await PostTofuJsonAsync(host, TofuPort, $"{prefix}/attest", attReq);
+            if (attCode == 200)
+            {
+                var mode = "verified";
+                try
+                {
+                    using var attDoc = JsonDocument.Parse(attBody);
+                    if (attDoc.RootElement.TryGetProperty("mode", out var mProp))
+                        mode = mProp.GetString() ?? "verified";
+                }
+                catch { }
+
+                if (updateFunc != null)
+                    await updateFunc(false, $"[TOFU] Verified ({mode}) - {platform} ({osDetail})");
+            }
+            else
+            {
+                if (updateFunc != null)
+                    await updateFunc(false, $"[TOFU] Rejected (HTTP {attCode}): {attBody}");
+            }
+        }
+        catch (Exception ex)
+        {
+            Logging.SaveLog("TofuAttestClient", ex);
+            if (updateFunc != null)
+                await updateFunc(false, $"[TOFU] Warning: {ex.Message}");
+        }
+    }
+
+    private static string ExtractTofuPrefix(ProfileItem node)
+    {
+        foreach (var candidate in new[] { node.Remarks, node.SpiderX, node.Path })
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+                continue;
+            var m = ApiPathRx.Match(candidate);
+            if (m.Success)
+                return m.Groups[1].Value.TrimEnd('/');
+        }
+        return string.Empty;
+    }
+
+    private static (string platform, string osDetail) GetPlatformAndOsDetail()
+    {
+        if (OperatingSystem.IsWindows())
+            return ("WPC", GetWindowsOsDetail());
+        if (OperatingSystem.IsLinux())
+            return ("LPC", GetLinuxOsDetail());
+        return ("LPC", RuntimeInformation.OSDescription.Trim());
+    }
+  
+    private static string GetWindowsOsDetail()
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+                if (key != null)
+                {
+                    var product = key.GetValue("ProductName")?.ToString() ?? "Windows";
+                    var displayVer = key.GetValue("DisplayVersion")?.ToString() ?? key.GetValue("ReleaseId")?.ToString() ?? "";
+                    var buildStr = key.GetValue("CurrentBuildNumber")?.ToString() ?? key.GetValue("CurrentBuild")?.ToString() ?? "";
+                    var ubr = key.GetValue("UBR")?.ToString() ?? "";
+
+                    if (int.TryParse(buildStr, out var buildNum) && buildNum >= 22000 && product.Contains("Windows 10", StringComparison.OrdinalIgnoreCase))
+                        product = product.Replace("Windows 10", "Windows 11", StringComparison.OrdinalIgnoreCase);
+
+                    var fullBuild = string.IsNullOrEmpty(ubr) ? buildStr : $"{buildStr}.{ubr}";
+                    var parts = new List<string> { product.Trim() };
+                    if (!string.IsNullOrWhiteSpace(displayVer)) parts.Add(displayVer.Trim());
+                    if (!string.IsNullOrWhiteSpace(fullBuild)) parts.Add($"Build {fullBuild}");
+                    return string.Join(" ", parts);
+                }
+            }
+        }
+        catch { }
+        return $"Windows ({Environment.OSVersion.Version})";
+    }
+
+    private static string GetLinuxOsDetail()
+    {
+        var distro = "Linux";
+        try
+        {
+            if (File.Exists("/etc/os-release"))
+            {
+                foreach (var line in File.ReadAllLines("/etc/os-release"))
+                {
+                    if (line.StartsWith("PRETTY_NAME=", StringComparison.Ordinal))
+                    {
+                        distro = line.Substring("PRETTY_NAME=".Length).Trim().Trim('"');
+                        break;
+                    }
+                }
+            }
+        }
+        catch { }
+
+        var kernel = Environment.OSVersion.VersionString.Replace("Unix ", "").Trim();
+        return string.IsNullOrWhiteSpace(kernel) ? distro : $"{distro} ({kernel})";
+    }
+
+    private static (string pubKeyB64, Func<byte[], byte[]> signFunc) LoadOrCreateDeviceKey()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                CngKey key;
+                if (CngKey.Exists(WinKeyName, CngProvider.MicrosoftSoftwareKeyStorageProvider))
+                {
+                    key = CngKey.Open(WinKeyName, CngProvider.MicrosoftSoftwareKeyStorageProvider);
+                }
+                else
+                {
+                    var creationParams = new CngKeyCreationParameters
+                    {
+                        ExportPolicy = CngExportPolicies.None,
+                        KeyCreationOptions = CngKeyCreationOptions.None
+                    };
+                    key = CngKey.Create(CngAlgorithm.ECDsaP256, WinKeyName, creationParams);
+                }
+
+                using var ecdsa = new ECDsaCng(key);
+                var spki = ecdsa.ExportSubjectPublicKeyInfo();
+                var pubB64 = Convert.ToBase64String(spki);
+
+                return (pubB64, data =>
+                {
+                    using var k = CngKey.Open(WinKeyName, CngProvider.MicrosoftSoftwareKeyStorageProvider);
+                    using var signer = new ECDsaCng(k);
+                    return signer.SignData(data, HashAlgorithmName.SHA256);
+                });
+            }
+            catch (Exception ex)
+            {
+                Logging.SaveLog("TofuAttestClient.WinCngFallback", ex);
+            }
+        }
+
+        var cfgDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "v2rayN"
+        );
+        Directory.CreateDirectory(cfgDir);
+        var keyPath = Path.Combine(cfgDir, "tofu_device.key");
+
+        using var ec = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        if (File.Exists(keyPath))
+        {
+            var pem = File.ReadAllText(keyPath, Encoding.UTF8);
+            ec.ImportFromPem(pem);
+        }
+        else
+        {
+            var pem = ec.ExportECPrivateKeyPem();
+            var tmpPath = keyPath + ".tmp";
+            File.WriteAllText(tmpPath, pem, Encoding.UTF8);
+            File.Move(tmpPath, keyPath, true);
+            if (!OperatingSystem.IsWindows())
+            {
+                try
+                {
+                    File.SetUnixFileMode(keyPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                }
+                catch { }
+            }
+        }
+
+        var pubBytes = ec.ExportSubjectPublicKeyInfo();
+        var pubKeyBase64 = Convert.ToBase64String(pubBytes);
+        var savedPem = File.ReadAllText(keyPath, Encoding.UTF8);
+
+        return (pubKeyBase64, data =>
+        {
+            using var signer = ECDsa.Create();
+            signer.ImportFromPem(savedPem);
+            return signer.SignData(data, HashAlgorithmName.SHA256);
+        });
+    }
+
+    private static async Task<(int statusCode, string body)> PostTofuJsonAsync(string host, int port, string path, string jsonBody)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(host, port, cts.Token);
+
+        await using var ssl = new SslStream(tcp.GetStream(), false, (_, _, _, _) => true);
+        var sslOpts = new SslClientAuthenticationOptions
+        {
+            TargetHost = TofuSni
+        };
+        await ssl.AuthenticateAsClientAsync(sslOpts, cts.Token);
+
+        var bodyBytes = Encoding.UTF8.GetBytes(jsonBody);
+        var reqHeader =
+            $"POST {path} HTTP/1.1\r\n" +
+            $"Host: {TofuSni}\r\n" +
+            $"Content-Type: application/json\r\n" +
+            $"Content-Length: {bodyBytes.Length}\r\n" +
+            $"Connection: close\r\n\r\n";
+
+        var headerBytes = Encoding.ASCII.GetBytes(reqHeader);
+        await ssl.WriteAsync(headerBytes, cts.Token);
+        await ssl.WriteAsync(bodyBytes, cts.Token);
+        await ssl.FlushAsync(cts.Token);
+
+        using var ms = new MemoryStream();
+        var buf = new byte[4096];
+        int n;
+        while ((n = await ssl.ReadAsync(buf, cts.Token)) > 0)
+        {
+            ms.Write(buf, 0, n);
+            if (ms.Length > 65536) break;
+        }
+
+        var respText = Encoding.UTF8.GetString(ms.ToArray());
+        var sepIdx = respText.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+        if (sepIdx < 0)
+            return (0, respText);
+
+        var headPart = respText.Substring(0, sepIdx);
+        var bodyPart = respText.Substring(sepIdx + 4);
+        var firstLine = headPart.Split("\r\n")[0];
+        var parts = firstLine.Split(' ');
+        var code = parts.Length >= 2 && int.TryParse(parts[1], out var c) ? c : 0;
+
+        return (code, bodyPart);
+    }
+}
