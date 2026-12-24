@@ -353,6 +353,8 @@ public class CoreManager
 
         await Task.Delay(100);
 
+        await TofuAttestClient.EnsureAttestedAsync(node, UpdateFunc);
+        
         if (procService is null or { HasExited: true })
         {
             throw new Exception(ResUI.FailedToRunCore);
