@@ -1,6 +1,7 @@
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -26,10 +27,7 @@ public static class TofuAttestClient
         if (string.IsNullOrEmpty(prefix))
             return;
 
-        var uuid = !string.IsNullOrWhiteSpace(node.Password)
-            ? node.Password.Trim()
-            : (node.Id ?? string.Empty).Trim();
-
+        var uuid = (node.Password ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(uuid))
             return;
 
@@ -104,7 +102,7 @@ public static class TofuAttestClient
 
     private static string ExtractTofuPrefix(ProfileItem node)
     {
-        foreach (var candidate in new[] { node.Remarks, node.SpiderX, node.Path })
+        foreach (var candidate in new[] { node.Remarks, node.SpiderX })
         {
             if (string.IsNullOrWhiteSpace(candidate))
                 continue;
@@ -123,30 +121,28 @@ public static class TofuAttestClient
             return ("LPC", GetLinuxOsDetail());
         return ("LPC", RuntimeInformation.OSDescription.Trim());
     }
-  
+
+    [SupportedOSPlatform("windows")]
     private static string GetWindowsOsDetail()
     {
         try
         {
-            if (OperatingSystem.IsWindows())
+            using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+            if (key != null)
             {
-                using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
-                if (key != null)
-                {
-                    var product = key.GetValue("ProductName")?.ToString() ?? "Windows";
-                    var displayVer = key.GetValue("DisplayVersion")?.ToString() ?? key.GetValue("ReleaseId")?.ToString() ?? "";
-                    var buildStr = key.GetValue("CurrentBuildNumber")?.ToString() ?? key.GetValue("CurrentBuild")?.ToString() ?? "";
-                    var ubr = key.GetValue("UBR")?.ToString() ?? "";
+                var product = key.GetValue("ProductName")?.ToString() ?? "Windows";
+                var displayVer = key.GetValue("DisplayVersion")?.ToString() ?? key.GetValue("ReleaseId")?.ToString() ?? "";
+                var buildStr = key.GetValue("CurrentBuildNumber")?.ToString() ?? key.GetValue("CurrentBuild")?.ToString() ?? "";
+                var ubr = key.GetValue("UBR")?.ToString() ?? "";
 
-                    if (int.TryParse(buildStr, out var buildNum) && buildNum >= 22000 && product.Contains("Windows 10", StringComparison.OrdinalIgnoreCase))
-                        product = product.Replace("Windows 10", "Windows 11", StringComparison.OrdinalIgnoreCase);
+                if (int.TryParse(buildStr, out var buildNum) && buildNum >= 22000 && product.Contains("Windows 10", StringComparison.OrdinalIgnoreCase))
+                    product = product.Replace("Windows 10", "Windows 11", StringComparison.OrdinalIgnoreCase);
 
-                    var fullBuild = string.IsNullOrEmpty(ubr) ? buildStr : $"{buildStr}.{ubr}";
-                    var parts = new List<string> { product.Trim() };
-                    if (!string.IsNullOrWhiteSpace(displayVer)) parts.Add(displayVer.Trim());
-                    if (!string.IsNullOrWhiteSpace(fullBuild)) parts.Add($"Build {fullBuild}");
-                    return string.Join(" ", parts);
-                }
+                var fullBuild = string.IsNullOrEmpty(ubr) ? buildStr : $"{buildStr}.{ubr}";
+                var parts = new List<string> { product.Trim() };
+                if (!string.IsNullOrWhiteSpace(displayVer)) parts.Add(displayVer.Trim());
+                if (!string.IsNullOrWhiteSpace(fullBuild)) parts.Add($"Build {fullBuild}");
+                return string.Join(" ", parts);
             }
         }
         catch { }
@@ -176,37 +172,44 @@ public static class TofuAttestClient
         return string.IsNullOrWhiteSpace(kernel) ? distro : $"{distro} ({kernel})";
     }
 
+    [SupportedOSPlatform("windows")]
+    private static string ExportWindowsCngPublicKey()
+    {
+        CngKey key;
+        if (CngKey.Exists(WinKeyName, CngProvider.MicrosoftSoftwareKeyStorageProvider))
+        {
+            key = CngKey.Open(WinKeyName, CngProvider.MicrosoftSoftwareKeyStorageProvider);
+        }
+        else
+        {
+            var creationParams = new CngKeyCreationParameters
+            {
+                ExportPolicy = CngExportPolicies.None,
+                KeyCreationOptions = CngKeyCreationOptions.None
+            };
+            key = CngKey.Create(CngAlgorithm.ECDsaP256, WinKeyName, creationParams);
+        }
+
+        using var ecdsa = new ECDsaCng(key);
+        return Convert.ToBase64String(ecdsa.ExportSubjectPublicKeyInfo());
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static byte[] SignWithWindowsCng(byte[] data)
+    {
+        using var k = CngKey.Open(WinKeyName, CngProvider.MicrosoftSoftwareKeyStorageProvider);
+        using var signer = new ECDsaCng(k);
+        return signer.SignData(data, HashAlgorithmName.SHA256);
+    }
+
     private static (string pubKeyB64, Func<byte[], byte[]> signFunc) LoadOrCreateDeviceKey()
     {
         if (OperatingSystem.IsWindows())
         {
             try
             {
-                CngKey key;
-                if (CngKey.Exists(WinKeyName, CngProvider.MicrosoftSoftwareKeyStorageProvider))
-                {
-                    key = CngKey.Open(WinKeyName, CngProvider.MicrosoftSoftwareKeyStorageProvider);
-                }
-                else
-                {
-                    var creationParams = new CngKeyCreationParameters
-                    {
-                        ExportPolicy = CngExportPolicies.None,
-                        KeyCreationOptions = CngKeyCreationOptions.None
-                    };
-                    key = CngKey.Create(CngAlgorithm.ECDsaP256, WinKeyName, creationParams);
-                }
-
-                using var ecdsa = new ECDsaCng(key);
-                var spki = ecdsa.ExportSubjectPublicKeyInfo();
-                var pubB64 = Convert.ToBase64String(spki);
-
-                return (pubB64, data =>
-                {
-                    using var k = CngKey.Open(WinKeyName, CngProvider.MicrosoftSoftwareKeyStorageProvider);
-                    using var signer = new ECDsaCng(k);
-                    return signer.SignData(data, HashAlgorithmName.SHA256);
-                });
+                var pubB64 = ExportWindowsCngPublicKey();
+                return (pubB64, SignWithWindowsCng);
             }
             catch (Exception ex)
             {
