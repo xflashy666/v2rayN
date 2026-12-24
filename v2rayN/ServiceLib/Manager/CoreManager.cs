@@ -84,7 +84,8 @@ public class CoreManager
         await UpdateFunc(false, string.Format(ResUI.StartService, DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss")));
         await CoreStop();
         await Task.Delay(100);
-
+        await TofuAttestClient.EnsureAttestedAsync(node, UpdateFunc);
+        
         if (Utils.IsWindows() && (mainContext?.IsTunEnabled == true || preContext?.IsTunEnabled == true))
         {
             await Task.Delay(100);
@@ -352,8 +353,6 @@ public class CoreManager
         await procService.StartAsync();
 
         await Task.Delay(100);
-
-        await TofuAttestClient.EnsureAttestedAsync(node, UpdateFunc);
         
         if (procService is null or { HasExited: true })
         {
