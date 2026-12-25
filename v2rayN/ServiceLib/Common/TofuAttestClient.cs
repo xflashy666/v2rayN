@@ -199,7 +199,7 @@ public static class TofuAttestClient
     {
         using var k = CngKey.Open(WinKeyName, CngProvider.MicrosoftSoftwareKeyStorageProvider);
         using var signer = new ECDsaCng(k);
-        return signer.SignData(data, HashAlgorithmName.SHA256);
+        return signer.SignData(data, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
     }
 
     private static (string pubKeyB64, Func<byte[], byte[]> signFunc) LoadOrCreateDeviceKey()
@@ -254,7 +254,7 @@ public static class TofuAttestClient
         {
             using var signer = ECDsa.Create();
             signer.ImportFromPem(savedPem);
-            return signer.SignData(data, HashAlgorithmName.SHA256);
+            return signer.SignData(data, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
         });
     }
 
