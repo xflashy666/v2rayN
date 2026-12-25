@@ -1,3 +1,4 @@
+using System.Net.NetworkInformation;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -18,8 +19,17 @@ public static class TofuAttestClient
     private const string WinKeyName = "v2rayN_TOFU_DeviceKey_P256";
     private static readonly Regex ApiPathRx = new(@"(/api/[0-9a-fA-F]{16,64})(?=$|[^0-9a-fA-F])", RegexOptions.Compiled);
 
+    private static readonly object WatchLock = new();
+    private static CancellationTokenSource? _watchCts;
+    private static ProfileItem? _activeNode;
+    private static Func<bool, string, Task>? _activeUpdateFunc;
+    private static bool _netHooked;
+    private static DateTime _lastNetTriggerUtc = DateTime.MinValue;
+
     public static async Task<bool> EnsureAttestedAsync(ProfileItem? node, Func<bool, string, Task>? updateFunc)
     {
+        StopWatcher();
+
         if (node == null || string.IsNullOrWhiteSpace(node.Address))
             return true;
 
@@ -27,6 +37,93 @@ public static class TofuAttestClient
         if (string.IsNullOrEmpty(prefix))
             return true;
 
+        var ok = await PerformAttestOnceAsync(node, prefix, updateFunc, silent: false);
+        if (ok)
+            StartWatcher(node, updateFunc);
+        return ok;
+    }
+
+    public static void StopWatcher()
+    {
+        lock (WatchLock)
+        {
+            try { _watchCts?.Cancel(); } catch { }
+            try { _watchCts?.Dispose(); } catch { }
+            _watchCts = null;
+            _activeNode = null;
+            _activeUpdateFunc = null;
+        }
+    }
+
+    private static void StartWatcher(ProfileItem node, Func<bool, string, Task>? updateFunc)
+    {
+        lock (WatchLock)
+        {
+            if (!_netHooked)
+            {
+                NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
+                _netHooked = true;
+            }
+
+            _activeNode = node;
+            _activeUpdateFunc = updateFunc;
+            var cts = new CancellationTokenSource();
+            _watchCts = cts;
+            _ = RunHeartbeatLoopAsync(node, updateFunc, cts.Token);
+        }
+    }
+
+    private static void OnNetworkAddressChanged(object? sender, EventArgs e)
+    {
+        ProfileItem? node;
+        Func<bool, string, Task>? upd;
+        CancellationToken token;
+
+        lock (WatchLock)
+        {
+            if (_activeNode == null || _watchCts == null || _watchCts.IsCancellationRequested)
+                return;
+            var now = DateTime.UtcNow;
+            if ((now - _lastNetTriggerUtc).TotalSeconds < 2.0)
+                return;
+            _lastNetTriggerUtc = now;
+            node = _activeNode;
+            upd = _activeUpdateFunc;
+            token = _watchCts.Token;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(1500, token);
+                if (token.IsCancellationRequested) return;
+                var prefix = ExtractTofuPrefix(node);
+                if (string.IsNullOrEmpty(prefix)) return;
+                await PerformAttestOnceAsync(node, prefix, upd, silent: true);
+            }
+            catch { }
+        }, token);
+    }
+
+    private static async Task RunHeartbeatLoopAsync(ProfileItem node, Func<bool, string, Task>? updateFunc, CancellationToken token)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(60));
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                if (token.IsCancellationRequested) break;
+                var prefix = ExtractTofuPrefix(node);
+                if (string.IsNullOrEmpty(prefix)) break;
+                await PerformAttestOnceAsync(node, prefix, updateFunc, silent: true);
+            }
+        }
+        catch { }
+    }
+
+    private static async Task<bool> PerformAttestOnceAsync(ProfileItem node, string prefix, Func<bool, string, Task>? updateFunc, bool silent)
+    {
         var uuid = (node.Password ?? string.Empty).Trim();
         if (string.IsNullOrEmpty(uuid))
             return false;
@@ -36,7 +133,7 @@ public static class TofuAttestClient
 
         try
         {
-            if (updateFunc != null)
+            if (!silent && updateFunc != null)
                 await updateFunc(false, $"[TOFU] Authenticating {platform} device against {host}:{TofuPort}...");
 
             var (pubKeyB64, signFunc) = LoadOrCreateDeviceKey();
@@ -45,7 +142,7 @@ public static class TofuAttestClient
             var (chCode, chBody) = await PostTofuJsonAsync(host, TofuPort, $"{prefix}/challenge", chReq);
             if (chCode != 200)
             {
-                if (updateFunc != null)
+                if (!silent && updateFunc != null)
                     await updateFunc(true, $"[TOFU] Challenge failed (HTTP {chCode}): {chBody}");
                 return false;
             }
@@ -74,28 +171,31 @@ public static class TofuAttestClient
             var (attCode, attBody) = await PostTofuJsonAsync(host, TofuPort, $"{prefix}/attest", attReq);
             if (attCode == 200)
             {
-                var mode = "verified";
-                try
+                if (!silent && updateFunc != null)
                 {
-                    using var attDoc = JsonDocument.Parse(attBody);
-                    if (attDoc.RootElement.TryGetProperty("mode", out var mProp))
-                        mode = mProp.GetString() ?? "verified";
-                }
-                catch { }
-
-                if (updateFunc != null)
+                    var mode = "verified";
+                    try
+                    {
+                        using var attDoc = JsonDocument.Parse(attBody);
+                        if (attDoc.RootElement.TryGetProperty("mode", out var mProp))
+                            mode = mProp.GetString() ?? "verified";
+                    }
+                    catch { }
                     await updateFunc(false, $"[TOFU] Verified ({mode}) - {platform} ({osDetail})");
+                }
                 return true;
             }
 
             if (updateFunc != null)
                 await updateFunc(true, $"[TOFU] Rejected (HTTP {attCode}): {attBody}");
+            if (attCode == 403)
+                StopWatcher();
             return false;
         }
         catch (Exception ex)
         {
             Logging.SaveLog("TofuAttestClient", ex);
-            if (updateFunc != null)
+            if (!silent && updateFunc != null)
                 await updateFunc(true, $"[TOFU] Blocked: {ex.Message}");
             return false;
         }
@@ -109,7 +209,7 @@ public static class TofuAttestClient
                 continue;
             var m = ApiPathRx.Match(candidate);
             if (m.Success)
-                return m.Groups[1].Value.TrimEnd('/');
+                return m.Groups[1].Value;
         }
         return string.Empty;
     }
@@ -122,6 +222,7 @@ public static class TofuAttestClient
             return ("LPC", GetLinuxOsDetail());
         return ("LPC", RuntimeInformation.OSDescription.Trim());
     }
+    
     [SupportedOSPlatform("windows")]
     private static string GetWindowsOsDetail()
     {
