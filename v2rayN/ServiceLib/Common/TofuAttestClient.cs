@@ -16,7 +16,7 @@ public static class TofuAttestClient
     private const string TofuSni = "tofu-gate.internal";
     private const int TofuPort = 443;
     private const string WinKeyName = "v2rayN_TOFU_DeviceKey_P256";
-    private static readonly Regex ApiPathRx = new(@"(/api/[A-Za-z0-9_/-]{4,96})", RegexOptions.Compiled);
+    private static readonly Regex ApiPathRx = new(@"(/api/[0-9a-fA-F]{16,64})(?=$|[^0-9a-fA-F])", RegexOptions.Compiled);
 
     public static async Task<bool> EnsureAttestedAsync(ProfileItem? node, Func<bool, string, Task>? updateFunc)
     {
