@@ -7,6 +7,20 @@ public partial class OptionSettingWindow : WindowBase<OptionSettingViewModel>
 {
     private static Config _config;
 
+    private static readonly (string Label, int Minutes)[] AutoDisconnectOptions =
+    [
+        ("Off", 0),
+        ("1 min", 1),
+        ("3 min", 3),
+        ("5 min", 5),
+        ("10 min", 10),
+        ("15 min", 15),
+        ("30 min", 30),
+        ("60 min", 60),
+        ("120 min", 120),
+        ("180 min", 180)
+    ];
+
     public OptionSettingWindow()
     {
         InitializeComponent();
@@ -14,6 +28,19 @@ public partial class OptionSettingWindow : WindowBase<OptionSettingViewModel>
         Loaded += Window_Loaded;
         btnCancel.Click += (s, e) => Close();
         _config = AppManager.Instance.Config;
+
+        cmbAutoDisconnect.ItemsSource = AutoDisconnectOptions.Select(x => x.Label).ToList();
+        var savedAutoDisc = TofuAttestClient.GetAutoDisconnectMinutes();
+        var selIdx = Array.FindIndex(AutoDisconnectOptions, x => x.Minutes == savedAutoDisc);
+        cmbAutoDisconnect.SelectedIndex = selIdx >= 0 ? selIdx : 0;
+        cmbAutoDisconnect.SelectionChanged += (_, _) =>
+        {
+            var idx = cmbAutoDisconnect.SelectedIndex;
+            if (idx >= 0 && idx < AutoDisconnectOptions.Length)
+            {
+                TofuAttestClient.SetAutoDisconnectMinutes(AutoDisconnectOptions[idx].Minutes);
+            }
+        };
 
         clbdestOverride.SelectionChanged += ClbdestOverride_SelectionChanged;
         btnBrowseCustomSystemProxyPacPath.Click += BtnBrowseCustomSystemProxyPacPath_Click;
