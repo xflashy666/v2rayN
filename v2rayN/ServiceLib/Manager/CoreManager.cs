@@ -151,6 +151,8 @@ public class CoreManager
     {
         try
         {
+            await TofuAttestClient.DisconnectBeforeStopAsync();
+            
             if (_linuxSudo)
             {
                 await CoreAdminManager.Instance.KillProcessAsLinuxSudo();
