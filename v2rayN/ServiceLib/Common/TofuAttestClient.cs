@@ -20,6 +20,37 @@ public static class TofuAttestClient
     private const string WinKeyName = "v2rayN_TOFU_DeviceKey_P256";
     private static readonly Regex ApiPathRx = new(@"(/api/[0-9a-fA-F]{16,64})(?=$|[^0-9a-fA-F])", RegexOptions.Compiled);
 
+    public static int GetAutoDisconnectMinutes()
+    {
+        try
+        {
+            var path = Utils.GetConfigPath("tofu_auto_disconnect.txt");
+            if (File.Exists(path) && int.TryParse(File.ReadAllText(path).Trim(), out var mins) && mins >= 0)
+                return mins;
+        }
+        catch { }
+        return 0;
+    }
+
+    public static void SetAutoDisconnectMinutes(int minutes)
+    {
+        try
+        {
+            var path = Utils.GetConfigPath("tofu_auto_disconnect.txt");
+            File.WriteAllText(path, Math.Max(0, minutes).ToString(), Encoding.UTF8);
+        }
+        catch { }
+    }
+
+    private static string ResolveProfileSni(ProfileItem? node)
+    {
+        var raw = (node?.Sni ?? string.Empty).Trim();
+        if (raw.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) raw = raw.Substring(8);
+        if (raw.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) raw = raw.Substring(7);
+        raw = raw.Split('/')[0].Trim();
+        return string.IsNullOrWhiteSpace(raw) ? DefaultSni : raw;
+    }
+
     private static readonly object WatchLock = new();
     private static CancellationTokenSource? _watchCts;
     private static ProfileItem? _activeNode;
@@ -44,15 +75,6 @@ public static class TofuAttestClient
                 return m.Groups[1].Value;
         }
         return string.Empty;
-    }
-
-    private static string ResolveProfileSni(ProfileItem? node)
-    {
-        var raw = (node?.Sni ?? string.Empty).Trim();
-        if (raw.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) raw = raw[8..];
-        if (raw.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) raw = raw[7..];
-        raw = raw.Split('/')[0].Trim();
-        return string.IsNullOrWhiteSpace(raw) ? DefaultSni : raw;
     }
 
     public static async Task<bool> EnsureAttestedAsync(ProfileItem? node, Func<bool, string, Task>? updateFunc)
