@@ -411,6 +411,15 @@
   <data name="menuExit" xml:space="preserve">
     <value>Exit</value>
   </data>
+  <data name="menuConDiscon" xml:space="preserve">
+    <value>Disconnect</value>
+  </data>
+  <data name="menuConnect" xml:space="preserve">
+    <value>Connect</value>
+  </data>
+  <data name="menuDisconnect" xml:space="preserve">
+    <value>Disconnect</value>
+  </data>
   <data name="menuGlobalHotkeySetting" xml:space="preserve">
     <value>Global Hotkey Setting</value>
   </data>
