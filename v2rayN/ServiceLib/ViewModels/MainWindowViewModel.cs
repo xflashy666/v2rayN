@@ -418,7 +418,7 @@ public partial class MainWindowViewModel : MyReactiveObject
     {
         if (IsConnected)
         {
-            var idleMinutes = _config.GuiItem.AutoDisconnectMinutes;
+            var idleMinutes = TofuAttestClient.GetAutoDisconnectMinutes();
             if (idleMinutes > 0)
             {
                 var bytesPerSec = update.ProxyUp + update.ProxyDown;
