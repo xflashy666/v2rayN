@@ -29,7 +29,7 @@ public partial class MainWindow : WindowBase<MainWindowViewModel>
         btnNewUpdate.Click += MenuCheckUpdate_Click;
         menuBackupAndRestore.Click += MenuBackupAndRestore_Click;
         menuClose.Click += MenuClose_Click;
-        menuConDiscon.Click += MenuConDiscon_Click;
+        btnConDiscon.Click += MenuConDiscon_Click;
         
         conTheme.Content ??= new ThemeSettingView();
 
@@ -320,12 +320,12 @@ public partial class MainWindow : WindowBase<MainWindowViewModel>
         if (ViewModel.IsConnected)
         {
             await ViewModel.DisconnectAsync();
-            menuConDiscon.Header = ResUI.menuConnect;
+            btnConDiscon.Content = ResUI.menuConnect;
         }
         else
         {
             await ViewModel.Reload();
-            menuConDiscon.Header = ViewModel.IsConnected ? ResUI.menuDisconnect : ResUI.menuConnect;
+            btnConDiscon.Content = ViewModel.IsConnected ? ResUI.menuDisconnect : ResUI.menuConnect;
         }
     }
     
