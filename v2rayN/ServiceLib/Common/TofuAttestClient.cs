@@ -93,7 +93,18 @@ public static class TofuAttestClient
             StartWatcher(node, updateFunc);
         return ok;
     }
-
+    
+    public static async Task VerifyInsideTunnelAsync(ProfileItem? node, Func<bool, string, Task>? updateFunc)
+    {
+        if (node == null || string.IsNullOrWhiteSpace(node.Address))
+            return;
+        var prefix = ExtractTofuPrefix(node);
+        if (string.IsNullOrEmpty(prefix))
+            return;
+        await Task.Delay(800);
+        await PerformAttestOnceAsync(node, prefix, updateFunc, silent: true, useTunnel: true);
+    }
+    
     public static async Task DisconnectBeforeStopAsync()
     {
         ProfileItem? node;
