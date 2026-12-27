@@ -31,6 +31,7 @@
         <DockPanel>
             <DockPanel Margin="{StaticResource Margin8}" DockPanel.Dock="Top">
                 <ContentControl x:Name="conTheme" DockPanel.Dock="Right" />
+                <Menu Margin="{StaticResource Margin4}" DockPanel.Dock="Left">
                 <Button
                     x:Name="btnConnectToggle"
                     MinWidth="110"
@@ -124,6 +125,7 @@
                 <Button
                     x:Name="btnConDiscon"
                     Margin="{StaticResource MarginLr8}"
+                    DockPanel.Dock="Left"
                     VerticalAlignment="Center"
                     Content="{x:Static resx:ResUI.menuConDiscon}" />
 
