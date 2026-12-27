@@ -120,7 +120,6 @@
                     <MenuItem x:Name="menuClose" Header="{x:Static resx:ResUI.menuExit}" />
 
                     <MenuItem x:Name="menuConDiscon" Header="{x:Static resx:ResUI.menuConDiscon}" />
-
                 </Menu>
 
                 <Button
