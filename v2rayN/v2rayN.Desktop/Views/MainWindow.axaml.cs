@@ -79,6 +79,7 @@ public partial class MainWindow : WindowBase<MainWindowViewModel>
             this.OneWayBind(ViewModel, vm => vm.BlReloadEnabled, v => v.menuReload.IsEnabled).DisposeWith(disposables);
             this.BindCommand(ViewModel, vm => vm.ConnectDisconnectCmd, v => v.btnConnectToggle).DisposeWith(disposables);
             this.OneWayBind(ViewModel, vm => vm.BlReloadEnabled, v => v.btnConnectToggle.IsEnabled).DisposeWith(disposables);
+            this.OneWayBind(ViewModel, vm => vm.ConnectButtonText, v => v.btnConnectToggle.Content).DisposeWith(disposables);
             this.OneWayBind(ViewModel, vm => vm.BlNewUpdate, v => v.btnNewUpdate.IsVisible).DisposeWith(disposables);
 
             this.OneWayBind(ViewModel, vm => vm.StatusBarViewModel, v => v.contentStatusBarView.Content).DisposeWith(disposables);
