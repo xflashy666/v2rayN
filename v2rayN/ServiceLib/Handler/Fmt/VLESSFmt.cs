@@ -56,7 +56,7 @@ public class VLESSFmt : BaseFmt
         {
             dicQuery.Add("flow", protoExtra.Flow);
         }
-        if (!protoExtra.TofuPath.IsNullOrWhiteSpace())
+        if (!string.IsNullOrWhiteSpace(protoExtra.TofuPath))
         {
             dicQuery.Add("tofu", protoExtra.TofuPath.Trim());
         }
