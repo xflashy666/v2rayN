@@ -51,6 +51,9 @@ public partial class AddServerViewModel : MyReactiveObject, ICloseable
 
     [Reactive]
     public partial string VlessEncryption { get; set; }
+    
+    [Reactive]
+    public partial string TofuPath { get; set; }
 
     [Reactive]
     public partial string SsMethod { get; set; }
@@ -313,6 +316,7 @@ public partial class AddServerViewModel : MyReactiveObject, ICloseable
         HopInterval = protocolExtra.HopInterval ?? string.Empty;
         VmessSecurity = protocolExtra.VmessSecurity?.IsNullOrEmpty() == false ? protocolExtra.VmessSecurity : Global.DefaultSecurity;
         VlessEncryption = protocolExtra.VlessEncryption?.IsNullOrEmpty() == false ? protocolExtra.VlessEncryption : Global.None;
+        TofuPath = protocolExtra.TofuPath ?? string.Empty;
         SsMethod = protocolExtra.SsMethod ?? string.Empty;
         WgPublicKey = protocolExtra.WgPublicKey ?? string.Empty;
         WgPresharedKey = protocolExtra.WgPresharedKey ?? string.Empty;
@@ -436,6 +440,7 @@ public partial class AddServerViewModel : MyReactiveObject, ICloseable
             HopInterval = HopInterval.NullIfEmpty(),
             VmessSecurity = VmessSecurity.NullIfEmpty(),
             VlessEncryption = VlessEncryption.NullIfEmpty(),
+            TofuPath = SelectedSource.ConfigType == EConfigType.VLESS ? TofuPath.Trim().NullIfEmpty() : null,
             SsMethod = SsMethod.NullIfEmpty(),
             HttpHeaders = SelectedSource.ConfigType == EConfigType.HTTP ? HttpHeadersJson.NullIfEmpty() : null,
             WgPublicKey = WgPublicKey.NullIfEmpty(),
