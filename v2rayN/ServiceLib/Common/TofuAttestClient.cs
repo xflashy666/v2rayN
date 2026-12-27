@@ -353,21 +353,30 @@ public static class TofuAttestClient
         return string.IsNullOrWhiteSpace(kernel) ? distro : $"{distro} ({kernel})";
     }
 
-    private static byte[] GetLinuxMachineBindingKey()
+    private static byte[] GetDeviceBindingKey()
     {
-        var machineId = File.Exists("/etc/machine-id") ? File.ReadAllText("/etc/machine-id").Trim() : "v2rayn-linux";
-        var raw = $"{machineId}:{Environment.UserName}:v2rayN-TOFU-P256";
+        var hwId = "v2rayn-hw";
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
+                hwId = key?.GetValue("MachineGuid")?.ToString() ?? Environment.MachineName;
+            }
+            else if (File.Exists("/etc/machine-id"))
+            {
+                hwId = File.ReadAllText("/etc/machine-id").Trim();
+            }
+        }
+        catch { }
+
+        var raw = $"{hwId}:{Environment.MachineName}:{Environment.UserName}:v2rayN-TOFU-P256";
         return SHA256.HashData(Encoding.UTF8.GetBytes(raw));
     }
 
     private static byte[] ProtectKeyBytes(byte[] plainBytes)
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return ProtectedData.Protect(plainBytes, null, DataProtectionScope.CurrentUser);
-        }
-
-        var aesKey = GetLinuxMachineBindingKey();
+        var aesKey = GetDeviceBindingKey();
         var nonce = RandomNumberGenerator.GetBytes(12);
         var tag = new byte[16];
         var cipher = new byte[plainBytes.Length];
@@ -383,15 +392,10 @@ public static class TofuAttestClient
 
     private static byte[] UnprotectKeyBytes(byte[] protectedBytes)
     {
-        if (OperatingSystem.IsWindows())
-        {
-            return ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.CurrentUser);
-        }
-
         if (protectedBytes.Length < 29)
             throw new CryptographicException("Invalid key blob");
 
-        var aesKey = GetLinuxMachineBindingKey();
+        var aesKey = GetDeviceBindingKey();
         var nonce = new byte[12];
         var tag = new byte[16];
         var cipher = new byte[protectedBytes.Length - 28];
