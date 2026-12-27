@@ -1085,6 +1085,24 @@ namespace ServiceLib.Resx {
                 return ResourceManager.GetString("menuExit", resourceCulture);
             }
         }
+
+        public static string menuConDiscon {
+            get {
+                return ResourceManager.GetString("menuConDiscon", resourceCulture);
+            }
+        }
+
+        public static string menuConnect {
+            get {
+                return ResourceManager.GetString("menuConnect", resourceCulture);
+            }
+        }
+
+        public static string menuDisconnect {
+            get {
+                return ResourceManager.GetString("menuDisconnect", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   查找类似 Are you sure you want to exit? 的本地化字符串。
