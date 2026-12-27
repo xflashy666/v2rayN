@@ -248,6 +248,19 @@ public partial class MainWindowViewModel : MyReactiveObject
             await Reload();
         });
 
+        ConnectButtonText = "Connect";
+        ConnectDisconnectCmd = ReactiveCommand.CreateFromTask(async () =>
+        {
+            if (IsConnected)
+            {
+                await DisconnectAsync();
+            }
+            else
+            {
+                await Reload();
+            }
+        });
+
         RegionalPresetDefaultCmd = ReactiveCommand.CreateFromTask(async () =>
         {
             await ApplyRegionalPreset(EPresetType.Default);
@@ -399,8 +412,30 @@ public partial class MainWindowViewModel : MyReactiveObject
         }
     }
 
+    private DateTime _lastActiveTrafficUtc = DateTime.UtcNow;
+
     private async Task UpdateStatisticsHandler(ServerSpeedItem update)
     {
+        if (IsConnected)
+        {
+            var idleMinutes = _config.GuiItem.AutoDisconnectMinutes;
+            if (idleMinutes > 0)
+            {
+                var bytesPerSec = update.ProxyUp + update.ProxyDown;
+                if (bytesPerSec > 32768)
+                {
+                    _lastActiveTrafficUtc = DateTime.UtcNow;
+                }
+                else if ((DateTime.UtcNow - _lastActiveTrafficUtc).TotalMinutes >= idleMinutes)
+                {
+                    _lastActiveTrafficUtc = DateTime.UtcNow;
+                    NoticeManager.Instance.SendMessage($"[TOFU] Auto-disconnecting after {idleMinutes} min of inactivity");
+                    await DisconnectAsync();
+                    return;
+                }
+            }
+        }
+
         if (!AppManager.Instance.ShowInTaskbar)
         {
             return;
@@ -715,6 +750,12 @@ public partial class MainWindowViewModel : MyReactiveObject
             await Task.Run(async () =>
             {
                 await LoadCore(allResult.MainResult.Context, allResult.PreSocksResult?.Context);
+                _lastActiveTrafficUtc = DateTime.UtcNow;
+                RxSchedulers.MainThreadScheduler.Schedule(() =>
+                {
+                    IsConnected = true;
+                    ConnectButtonText = "Disconnect";
+                });
                 await SysProxyHandler.UpdateSysProxy(_config, false);
                 await Task.Delay(1000);
             });
@@ -784,6 +825,31 @@ public partial class MainWindowViewModel : MyReactiveObject
     private async Task LoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext)
     {
         await CoreManager.Instance.LoadCore(mainContext, preContext);
+    }
+
+    public async Task DisconnectAsync()
+    {
+        if (DesignMode)
+        {
+            return;
+        }
+
+        SetReloadEnabled(false);
+        try
+        {
+            await SysProxyHandler.UpdateSysProxy(_config, true);
+            await CoreManager.Instance.CoreStop();
+            RxSchedulers.MainThreadScheduler.Schedule(() =>
+            {
+                IsConnected = false;
+                ConnectButtonText = "Connect";
+            });
+            NoticeManager.Instance.SendMessage("[TOFU] Disconnected");
+        }
+        finally
+        {
+            SetReloadEnabled(true);
+        }
     }
 
     #endregion core job
