@@ -310,6 +310,25 @@ public partial class MainWindow : WindowBase<MainWindowViewModel>
         }
     }
 
+    private async void MenuConDiscon_Click(object? sender, RoutedEventArgs e)
+    {
+        if (ViewModel == null)
+        {
+            return;
+        }
+
+        if (ViewModel.IsConnected)
+        {
+            await ViewModel.DisconnectAsync();
+            menuConDiscon.Header = ResUI.menuConnect;
+        }
+        else
+        {
+            await ViewModel.Reload();
+            menuConDiscon.Header = ViewModel.IsConnected ? ResUI.menuDisconnect : ResUI.menuConnect;
+        }
+    }
+    
     private void Shutdown(bool obj)
     {
         if (obj is bool b && _blCloseByUser == false)
