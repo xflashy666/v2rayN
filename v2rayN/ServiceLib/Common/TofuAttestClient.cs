@@ -353,62 +353,75 @@ public static class TofuAttestClient
         return string.IsNullOrWhiteSpace(kernel) ? distro : $"{distro} ({kernel})";
     }
 
-    [SupportedOSPlatform("windows")]
-    private static string ExportWindowsCngPublicKey()
+    private static byte[] GetLinuxMachineBindingKey()
     {
-        CngKey key;
-        if (CngKey.Exists(WinKeyName, CngProvider.MicrosoftSoftwareKeyStorageProvider))
-        {
-            key = CngKey.Open(WinKeyName, CngProvider.MicrosoftSoftwareKeyStorageProvider);
-        }
-        else
-        {
-            var creationParams = new CngKeyCreationParameters
-            {
-                ExportPolicy = CngExportPolicies.None,
-                KeyCreationOptions = CngKeyCreationOptions.None
-            };
-            key = CngKey.Create(CngAlgorithm.ECDsaP256, WinKeyName, creationParams);
-        }
-
-        using var ecdsa = new ECDsaCng(key);
-        return Convert.ToBase64String(ecdsa.ExportSubjectPublicKeyInfo());
+        var machineId = File.Exists("/etc/machine-id") ? File.ReadAllText("/etc/machine-id").Trim() : "v2rayn-linux";
+        var raw = $"{machineId}:{Environment.UserName}:v2rayN-TOFU-P256";
+        return SHA256.HashData(Encoding.UTF8.GetBytes(raw));
     }
 
-    [SupportedOSPlatform("windows")]
-    private static byte[] SignWithWindowsCng(byte[] data)
+    private static byte[] ProtectKeyBytes(byte[] plainBytes)
     {
-        using var k = CngKey.Open(WinKeyName, CngProvider.MicrosoftSoftwareKeyStorageProvider);
-        using var signer = new ECDsaCng(k);
-        return signer.SignData(data, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        if (OperatingSystem.IsWindows())
+        {
+            return ProtectedData.Protect(plainBytes, null, DataProtectionScope.CurrentUser);
+        }
+
+        var aesKey = GetLinuxMachineBindingKey();
+        var nonce = RandomNumberGenerator.GetBytes(12);
+        var tag = new byte[16];
+        var cipher = new byte[plainBytes.Length];
+        using var aes = new AesGcm(aesKey, 16);
+        aes.Encrypt(nonce, plainBytes, cipher, tag);
+
+        var output = new byte[12 + 16 + cipher.Length];
+        Buffer.BlockCopy(nonce, 0, output, 0, 12);
+        Buffer.BlockCopy(tag, 0, output, 12, 16);
+        Buffer.BlockCopy(cipher, 0, output, 28, cipher.Length);
+        return output;
+    }
+
+    private static byte[] UnprotectKeyBytes(byte[] protectedBytes)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.CurrentUser);
+        }
+
+        if (protectedBytes.Length < 29)
+            throw new CryptographicException("Invalid key blob");
+
+        var aesKey = GetLinuxMachineBindingKey();
+        var nonce = new byte[12];
+        var tag = new byte[16];
+        var cipher = new byte[protectedBytes.Length - 28];
+        Buffer.BlockCopy(protectedBytes, 0, nonce, 0, 12);
+        Buffer.BlockCopy(protectedBytes, 12, tag, 0, 16);
+        Buffer.BlockCopy(protectedBytes, 28, cipher, 0, cipher.Length);
+
+        var plain = new byte[cipher.Length];
+        using var aes = new AesGcm(aesKey, 16);
+        aes.Decrypt(nonce, cipher, tag, plain);
+        return plain;
     }
 
     private static (string pubKeyB64, Func<byte[], byte[]> signFunc) LoadOrCreateDeviceKey()
     {
-        if (OperatingSystem.IsWindows())
-        {
-            try
-            {
-                var pubB64 = ExportWindowsCngPublicKey();
-                return (pubB64, SignWithWindowsCng);
-            }
-            catch (Exception ex)
-            {
-                Logging.SaveLog("TofuAttestClient.WinCngFallback", ex);
-            }
-        }
-
-        var keyPath = Utils.GetConfigPath("vpn_tofu_ec_p256.pem");
+        var keyPath = Utils.GetConfigPath("vpn_tofu_ec_p256.dat");
         using var ec = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
         if (File.Exists(keyPath))
         {
-            ec.ImportFromPem(File.ReadAllText(keyPath, Encoding.UTF8));
+            var enc = File.ReadAllBytes(keyPath);
+            var pkcs8 = UnprotectKeyBytes(enc);
+            ec.ImportPkcs8PrivateKey(pkcs8, out _);
         }
         else
         {
-            var pem = ec.ExportECPrivateKeyPem();
+            var pkcs8 = ec.ExportPkcs8PrivateKey();
+            var enc = ProtectKeyBytes(pkcs8);
             var tmpPath = keyPath + ".tmp";
-            File.WriteAllText(tmpPath, pem, Encoding.UTF8);
+            File.WriteAllBytes(tmpPath, enc);
             File.Move(tmpPath, keyPath, true);
             if (!OperatingSystem.IsWindows())
             {
@@ -417,16 +430,17 @@ public static class TofuAttestClient
         }
 
         var pubKeyBase64 = Convert.ToBase64String(ec.ExportSubjectPublicKeyInfo());
-        var savedPem = File.ReadAllText(keyPath, Encoding.UTF8);
+        var savedEnc = File.ReadAllBytes(keyPath);
 
         return (pubKeyBase64, data =>
         {
+            var pkcs8 = UnprotectKeyBytes(savedEnc);
             using var signer = ECDsa.Create();
-            signer.ImportFromPem(savedPem);
+            signer.ImportPkcs8PrivateKey(pkcs8, out _);
             return signer.SignData(data, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
         });
     }
-    
+
     private static async Task<TcpClient> ConnectSocks5TunnelAsync(string targetHost, int targetPort, CancellationToken ct)
     {
         var socksPort = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
