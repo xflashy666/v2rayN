@@ -30,7 +30,17 @@
     <dialogHost:DialogHost CloseOnClickAway="True" DisableOpeningAnimation="True">
         <DockPanel>
             <DockPanel Margin="{StaticResource Margin8}" DockPanel.Dock="Top">
-                <ContentControl x:Name="conTheme" DockPanel.Dock="Right" />
+                <StackPanel
+                    DockPanel.Dock="Right"
+                    Orientation="Horizontal"
+                    Spacing="8">
+                    <ContentControl x:Name="conTheme" />
+                    <Button
+                        x:Name="btnConnectToggle"
+                        MinWidth="110"
+                        VerticalAlignment="Center"
+                        Content="{Binding ConnectButtonText}" />
+                </StackPanel>
                 <Menu Margin="{StaticResource Margin4}">
                     <MenuItem Header="{x:Static resx:ResUI.menuServers}">
                         <MenuItem
