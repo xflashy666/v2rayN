@@ -119,8 +119,13 @@
 
                     <MenuItem x:Name="menuClose" Header="{x:Static resx:ResUI.menuExit}" />
 
-                    <MenuItem x:Name="menuConDiscon" Header="{x:Static resx:ResUI.menuConDiscon}" />
                 </Menu>
+                
+                <Button
+                    x:Name="btnConDiscon"
+                    Margin="{StaticResource MarginLr8}"
+                    VerticalAlignment="Center"
+                    Content="{x:Static resx:ResUI.menuConDiscon}" />
 
                 <Button
                     x:Name="btnNewUpdate"
