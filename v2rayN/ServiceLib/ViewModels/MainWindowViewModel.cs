@@ -69,6 +69,14 @@ public partial class MainWindowViewModel : MyReactiveObject
 
     public ReactiveCommand<RxVoid, RxVoid> ReloadCmd { get; }
 
+    public ReactiveCommand<RxVoid, RxVoid> ConnectDisconnectCmd { get; }
+
+    [Reactive]
+    public partial bool IsConnected { get; set; }
+
+    [Reactive]
+    public partial string ConnectButtonText { get; set; }
+
     [Reactive]
     public partial bool BlReloadEnabled { get; set; }
 
