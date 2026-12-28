@@ -749,41 +749,40 @@ public partial class MainWindowViewModel : MyReactiveObject
                 return;
             }
 
-            await Task.Run(async () =>
+            if (IsConnected)
             {
-                await LoadCore(allResult.MainResult.Context, allResult.PreSocksResult?.Context);
-                _lastActiveTrafficUtc = DateTime.UtcNow;
-                RxSchedulers.MainThreadScheduler.Schedule(() =>
+                await Task.Run(async () =>
                 {
-                    IsConnected = true;
-                    ConnectButtonText = "Disconnect";
+                    await LoadCore(allResult.MainResult.Context, allResult.PreSocksResult?.Context);
+                    _lastActiveTrafficUtc = DateTime.UtcNow;
+                    RxSchedulers.MainThreadScheduler.Schedule(() =>
+                    {
+                        IsConnected = true;
+                        ConnectButtonText = "Disconnect";
+                    });
+                    await SysProxyHandler.UpdateSysProxy(_config, false);
+                    await Task.Delay(1000);
                 });
-                await SysProxyHandler.UpdateSysProxy(_config, false);
-                await Task.Delay(1000);
-            });
-            RxSchedulers.MainThreadScheduler.Schedule(async () =>
-            {
-                var result = await StatusBarViewModel.TestServerAvailability();
-                if (result == null || profileItem.IndexId.IsNullOrEmpty())
+                RxSchedulers.MainThreadScheduler.Schedule(async () =>
                 {
-                    return;
-                }
+                    var result = await StatusBarViewModel.TestServerAvailability();
+                    if (result == null || profileItem.IndexId.IsNullOrEmpty())
+                    {
+                        return;
+                    }
 
-                await ProfilesViewModel.SetSpeedTestResult(new()
-                {
-                    IndexId = profileItem.IndexId,
-                    IpInfo = result.Ip,
-                    Delay = result.Time > 0 ? result.Time.ToString() : null
+                    await ProfilesViewModel.SetSpeedTestResult(new()
+                    {
+                        IndexId = profileItem.IndexId,
+                        IpInfo = result.Ip,
+                        Delay = result.Time > 0 ? result.Time.ToString() : null
+                    });
                 });
-            });
+            }
 
             var showClashUI = AppManager.Instance.IsRunningCore(ECoreType.sing_box);
             if (showClashUI)
             {
-                //await Observable.Start(async () =>
-                //{
-                //    await ClashProxiesViewModel.ProxiesReload();
-                //}, RxSchedulers.MainThreadScheduler);
                 await Signal.FromAsync(async () =>
                     {
                         await ClashProxiesViewModel.ProxiesReload();
@@ -836,13 +835,14 @@ public partial class MainWindowViewModel : MyReactiveObject
             return;
         }
 
+        IsConnected = true;
         await StatusBarViewModel.EnsureGlobalRoutingAsync();
         StatusBarViewModel.SetTunSilent(true);
         await ConfigHandler.SaveConfig(_config);
         AppEvents.SysProxyChangeRequested.Publish(ESysProxyType.ForcedChange);
         await Reload();
     }
-    
+
     public async Task DisconnectAsync()
     {
         if (DesignMode)
@@ -853,10 +853,10 @@ public partial class MainWindowViewModel : MyReactiveObject
         SetReloadEnabled(false);
         try
         {
-            await TofuAttestClient.DisconnectBeforeStopAsync();
-            await CoreManager.Instance.CoreStop();
             StatusBarViewModel.SetTunSilent(false);
             await ConfigHandler.SaveConfig(_config);
+            await TofuAttestClient.DisconnectBeforeStopAsync();
+            await CoreManager.Instance.CoreStop();
             await SysProxyHandler.UpdateSysProxy(_config, true);
             AppEvents.SysProxyChangeRequested.Publish(ESysProxyType.ForcedClear);
             RxSchedulers.MainThreadScheduler.Schedule(() =>
@@ -888,6 +888,9 @@ public partial class MainWindowViewModel : MyReactiveObject
         await new UpdateService(_config, UpdateTaskHandler).UpdateGeoFileAll();
         await Reload();
     }
+
+    #endregion Presets
+}
 
     #endregion Presets
 }
