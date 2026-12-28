@@ -14,6 +14,11 @@ public partial class AddServerWindow
         cmbStreamSecurity.SelectionChanged += CmbStreamSecurity_SelectionChanged;
         btnGUID.Click += btnGUID_Click;
         btnGUID5.Click += btnGUID_Click;
+        pwdTofuPath5.PasswordChanged += (s, e) =>
+        {
+            if (ViewModel != null && ViewModel.TofuPath != pwdTofuPath5.Password)
+                ViewModel.TofuPath = pwdTofuPath5.Password;
+        };
 
         cmbCoreType.ItemsSource = Global.CoreTypes.AppendEmpty();
         cmbNetwork.ItemsSource = Global.Networks;
@@ -90,6 +95,7 @@ public partial class AddServerWindow
                             this.Bind(ViewModel, vm => vm.SelectedSource.Password, v => v.txtId5.Text).DisposeWith(currentTypeDisposables);
                             this.Bind(ViewModel, vm => vm.Flow, v => v.cmbFlow5.Text).DisposeWith(currentTypeDisposables);
                             this.Bind(ViewModel, vm => vm.VlessEncryption, v => v.txtSecurity5.Text).DisposeWith(currentTypeDisposables);
+                            pwdTofuPath5.Password = ViewModel.TofuPath ?? string.Empty;
                             this.Bind(ViewModel, vm => vm.MuxEnabled, v => v.togmuxEnabled5.IsChecked).DisposeWith(currentTypeDisposables);
                             break;
 
