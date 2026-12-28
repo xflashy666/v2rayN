@@ -144,6 +144,7 @@ public static class TofuAttestClient
         }
         catch { }
     }
+    
     public static void StopWatcher()
     {
         lock (WatchLock)
