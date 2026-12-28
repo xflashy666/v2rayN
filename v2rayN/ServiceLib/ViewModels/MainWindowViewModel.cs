@@ -365,7 +365,9 @@ public partial class MainWindowViewModel : MyReactiveObject
         }
         await RefreshServersDispatcherAsync();
 
-        await Reload();
+        await SysProxyHandler.UpdateSysProxy(_config, true);
+        AppEvents.SysProxyChangeRequested.Publish(ESysProxyType.ForcedClear);
+        SetReloadEnabled(true);
     }
 
     #endregion Init
