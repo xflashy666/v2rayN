@@ -523,7 +523,8 @@ public static class TofuAttestClient
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(timeoutMs));
         TcpClient tcp;
-        if (useTunnel)
+        var isTunActive = AppManager.Instance.Config?.TunModeItem?.EnableTun == true;
+        if (useTunnel && !isTunActive)
         {
             tcp = await ConnectSocks5TunnelAsync(host, port, cts.Token);
         }
