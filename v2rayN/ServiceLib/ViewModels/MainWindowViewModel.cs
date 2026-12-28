@@ -839,11 +839,6 @@ public partial class MainWindowViewModel : MyReactiveObject
         {
             await TofuAttestClient.DisconnectBeforeStopAsync();
             await CoreManager.Instance.CoreStop();
-            if (_config.TunModeItem.EnableTun)
-            {
-                _config.TunModeItem.EnableTun = false;
-                StatusBarViewModel.EnableTun = false;
-            }
             await SysProxyHandler.UpdateSysProxy(_config, true);
             AppEvents.SysProxyChangeRequested.Publish(ESysProxyType.ForcedClear);
             RxSchedulers.MainThreadScheduler.Schedule(() =>
@@ -858,7 +853,6 @@ public partial class MainWindowViewModel : MyReactiveObject
             SetReloadEnabled(true);
         }
     }
-
     #endregion core job
 
     #region Presets
