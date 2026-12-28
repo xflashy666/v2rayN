@@ -106,6 +106,21 @@
                             TextWrapping="Wrap" />
 
                         <TextBlock
+                            Grid.Row="1"
+                            Grid.Column="0"
+                            Margin="{StaticResource Margin8}"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource ToolbarTextBlock}"
+                            Text="Auto-Disconnect on Inactivity" />
+                        <ComboBox
+                            x:Name="cmbAutoDisconnect"
+                            Grid.Row="1"
+                            Grid.Column="1"
+                            Width="200"
+                            Margin="{StaticResource Margin8}"
+                            Style="{StaticResource DefComboBox}" />
+
+                        <TextBlock
                             Grid.Row="2"
                             Grid.Column="0"
                             Margin="{StaticResource Margin8}"
