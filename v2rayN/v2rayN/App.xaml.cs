@@ -34,6 +34,13 @@ public partial class App
             return;
         }
 
+        if (!Utils.IsAdministrator())
+        {
+            ProcUtils.RebootAsAdmin();
+            Environment.Exit(0);
+            return;
+        }
+        
         if (!AppManager.Instance.InitApp())
         {
             UI.Show($"Loading GUI configuration file is abnormal,please restart the application{Environment.NewLine}加载GUI配置文件异常,请重启应用");
