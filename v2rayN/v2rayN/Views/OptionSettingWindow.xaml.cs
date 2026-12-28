@@ -58,6 +58,19 @@ public partial class OptionSettingWindow
 
         cmbMainGirdOrientation.ItemsSource = Utils.GetEnumNames<EGirdOrientation>();
 
+        var autoDiscOptions = new[] { 0, 1, 3, 5, 10, 15, 30, 60, 120, 180 };
+        cmbAutoDisconnect.ItemsSource = autoDiscOptions.Select(m => m == 0 ? "Off" : $"{m} min").ToList();
+        var curAutoDisc = TofuAttestClient.GetAutoDisconnectMinutes();
+        var curIdx = Array.IndexOf(autoDiscOptions, curAutoDisc);
+        cmbAutoDisconnect.SelectedIndex = curIdx >= 0 ? curIdx : 0;
+        cmbAutoDisconnect.SelectionChanged += (s, e) =>
+        {
+            if (cmbAutoDisconnect.SelectedIndex >= 0 && cmbAutoDisconnect.SelectedIndex < autoDiscOptions.Length)
+            {
+                TofuAttestClient.SetAutoDisconnectMinutes(autoDiscOptions[cmbAutoDisconnect.SelectedIndex]);
+            }
+        };
+
         _ = InitSettingFont();
 
         this.WhenActivated(disposables =>
