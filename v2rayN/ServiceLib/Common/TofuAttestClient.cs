@@ -129,8 +129,11 @@ public static class TofuAttestClient
             var sni = ResolveProfileSni(node);
             var (_, signFunc) = LoadOrCreateDeviceKey();
 
+            NoticeManager.Instance.SendMessage($"[TOFU-DBG] Sending disconnect via tunnel -> {host}:{port}{prefix} (SNI={sni})");
+
             var chReq = JsonSerializer.Serialize(new { uuid });
-            var (chCode, chBody) = await PostTofuJsonAsync(host, port, $"{prefix}/challenge", chReq, sni, useTunnel: true, timeoutMs: 6000);
+            var (chCode, chBody) = await PostTofuJsonAsync(host, port, $"{prefix}/challenge", chReq, sni, useTunnel: true, timeoutMs: 5000);
+            NoticeManager.Instance.SendMessage($"[TOFU-DBG] Challenge HTTP={chCode} body={chBody}");
             if (chCode != 200) return;
 
             using var chDoc = JsonDocument.Parse(chBody);
@@ -140,10 +143,13 @@ public static class TofuAttestClient
 
             var sigB64 = Convert.ToBase64String(signFunc(Encoding.UTF8.GetBytes($"{uuid}:{nonce}")));
             var discReq = JsonSerializer.Serialize(new { uuid, nonce, signature = sigB64 });
-            await PostTofuJsonAsync(host, port, $"{prefix}/disconnect", discReq, sni, useTunnel: true, timeoutMs: 6000);
+            var (discCode, discBody) = await PostTofuJsonAsync(host, port, $"{prefix}/disconnect", discReq, sni, useTunnel: true, timeoutMs: 5000);
+            NoticeManager.Instance.SendMessage($"[TOFU-DBG] Disconnect HTTP={discCode} body={discBody}");
         }
-        catch { }
-    }
+        catch (Exception ex)
+        {
+            NoticeManager.Instance.SendMessage($"[TOFU-DBG] Disconnect ERROR: {ex.GetType().Name}: {ex.Message}");
+        }
 
     public static void StopWatcher()
     {
