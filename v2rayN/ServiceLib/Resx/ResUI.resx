@@ -412,7 +412,7 @@
     <value>Exit</value>
   </data>
   <data name="menuConDiscon" xml:space="preserve">
-    <value>Disconnect</value>
+    <value>Connect</value>
   </data>
   <data name="menuConnect" xml:space="preserve">
     <value>Connect</value>
