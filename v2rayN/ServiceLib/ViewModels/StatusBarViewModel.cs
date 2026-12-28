@@ -112,14 +112,7 @@ public partial class StatusBarViewModel : MyReactiveObject
         BlSystemProxyPacVisible = Utils.IsWindows();
         BlIsNonWindows = Utils.IsNonWindows();
 
-        if (_config.TunModeItem.EnableTun && AllowEnableTun())
-        {
-            EnableTun = true;
-        }
-        else
-        {
-            _config.TunModeItem.EnableTun = EnableTun = false;
-        }
+        _config.TunModeItem.EnableTun = EnableTun = false;
 
         #region WhenAnyValue && ReactiveCommand
 
