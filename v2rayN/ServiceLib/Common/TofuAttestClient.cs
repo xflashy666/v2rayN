@@ -129,18 +129,34 @@ public static class TofuAttestClient
             var sni = ResolveProfileSni(node);
             var (_, signFunc) = LoadOrCreateDeviceKey();
 
-            var chReq = JsonSerializer.Serialize(new { uuid });
-            var (chCode, chBody) = await PostTofuJsonAsync(host, port, $"{prefix}/challenge", chReq, sni, useTunnel: true, timeoutMs: 4000);
-            if (chCode != 200) return;
+            async Task<bool> TryDisconnectAsync(bool tunnel, int ms)
+            {
+                try
+                {
+                    var chReq = JsonSerializer.Serialize(new { uuid });
+                    var (chCode, chBody) = await PostTofuJsonAsync(host, port, $"{prefix}/challenge", chReq, sni, useTunnel: tunnel, timeoutMs: ms);
+                    if (chCode != 200) return false;
 
-            using var chDoc = JsonDocument.Parse(chBody);
-            if (!chDoc.RootElement.TryGetProperty("nonce", out var nonceProp)) return;
-            var nonce = nonceProp.GetString() ?? string.Empty;
-            if (string.IsNullOrEmpty(nonce)) return;
+                    using var chDoc = JsonDocument.Parse(chBody);
+                    if (!chDoc.RootElement.TryGetProperty("nonce", out var nonceProp)) return false;
+                    var nonce = nonceProp.GetString() ?? string.Empty;
+                    if (string.IsNullOrEmpty(nonce)) return false;
 
-            var sigB64 = Convert.ToBase64String(signFunc(Encoding.UTF8.GetBytes($"{uuid}:{nonce}")));
-            var discReq = JsonSerializer.Serialize(new { uuid, nonce, signature = sigB64 });
-            await PostTofuJsonAsync(host, port, $"{prefix}/disconnect", discReq, sni, useTunnel: true, timeoutMs: 4000);
+                    var sigB64 = Convert.ToBase64String(signFunc(Encoding.UTF8.GetBytes($"{uuid}:{nonce}")));
+                    var discReq = JsonSerializer.Serialize(new { uuid, nonce, signature = sigB64 });
+                    var (discCode, _) = await PostTofuJsonAsync(host, port, $"{prefix}/disconnect", discReq, sni, useTunnel: tunnel, timeoutMs: ms);
+                    return discCode == 200;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+
+            if (!await TryDisconnectAsync(true, 1000))
+            {
+                await TryDisconnectAsync(false, 2500);
+            }
         }
         catch { }
     }
