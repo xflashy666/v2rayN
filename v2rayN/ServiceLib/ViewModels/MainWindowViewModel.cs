@@ -837,8 +837,9 @@ public partial class MainWindowViewModel : MyReactiveObject
         SetReloadEnabled(false);
         try
         {
-            await SysProxyHandler.UpdateSysProxy(_config, true);
             await CoreManager.Instance.CoreStop();
+            await SysProxyHandler.UpdateSysProxy(_config, true);
+            AppEvents.SysProxyChangeRequested.Publish(ESysProxyType.ForcedClear);
             RxSchedulers.MainThreadScheduler.Schedule(() =>
             {
                 IsConnected = false;
