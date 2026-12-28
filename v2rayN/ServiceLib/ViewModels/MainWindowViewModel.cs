@@ -257,7 +257,7 @@ public partial class MainWindowViewModel : MyReactiveObject
             }
             else
             {
-                await Reload();
+                await ConnectAsync();
             }
         });
 
@@ -829,6 +829,20 @@ public partial class MainWindowViewModel : MyReactiveObject
         await CoreManager.Instance.LoadCore(mainContext, preContext);
     }
 
+    public async Task ConnectAsync()
+    {
+        if (DesignMode)
+        {
+            return;
+        }
+
+        await StatusBarViewModel.EnsureGlobalRoutingAsync();
+        StatusBarViewModel.SetTunSilent(true);
+        await ConfigHandler.SaveConfig(_config);
+        AppEvents.SysProxyChangeRequested.Publish(ESysProxyType.ForcedChange);
+        await Reload();
+    }
+    
     public async Task DisconnectAsync()
     {
         if (DesignMode)
@@ -841,6 +855,8 @@ public partial class MainWindowViewModel : MyReactiveObject
         {
             await TofuAttestClient.DisconnectBeforeStopAsync();
             await CoreManager.Instance.CoreStop();
+            StatusBarViewModel.SetTunSilent(false);
+            await ConfigHandler.SaveConfig(_config);
             await SysProxyHandler.UpdateSysProxy(_config, true);
             AppEvents.SysProxyChangeRequested.Publish(ESysProxyType.ForcedClear);
             RxSchedulers.MainThreadScheduler.Schedule(() =>
