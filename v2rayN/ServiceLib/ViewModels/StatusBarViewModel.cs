@@ -454,6 +454,34 @@ public partial class StatusBarViewModel : MyReactiveObject
         ReloadRequested.Publish();
     }
 
+    public void SetTunSilent(bool enabled)
+    {
+        if (enabled && !AllowEnableTun())
+            return;
+        _config.TunModeItem.EnableTun = enabled;
+        RxSchedulers.MainThreadScheduler.Schedule(() =>
+        {
+            EnableTun = enabled;
+        });
+    }
+
+    public async Task EnsureGlobalRoutingAsync()
+    {
+        var globalItem = RoutingItems.FirstOrDefault(t =>
+            !string.IsNullOrEmpty(t.Remarks) &&
+            (t.Remarks.Contains("Global", StringComparison.OrdinalIgnoreCase) ||
+             t.Remarks.Contains("全局", StringComparison.OrdinalIgnoreCase)));
+
+        if (globalItem != null && globalItem.Id != _config.RoutingBasicItem.RoutingIndexId)
+        {
+            await ConfigHandler.SetDefaultRouting(_config, globalItem);
+            RxSchedulers.MainThreadScheduler.Schedule(() =>
+            {
+                SelectedRouting = globalItem;
+            });
+        }
+    }
+    
     private bool AllowEnableTun()
     {
         if (Utils.IsWindows())
