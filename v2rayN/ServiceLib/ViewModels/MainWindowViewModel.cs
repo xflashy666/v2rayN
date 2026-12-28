@@ -837,13 +837,19 @@ public partial class MainWindowViewModel : MyReactiveObject
         SetReloadEnabled(false);
         try
         {
+            await TofuAttestClient.DisconnectBeforeStopAsync();
             await CoreManager.Instance.CoreStop();
+            if (_config.TunModeItem.EnableTun)
+            {
+                _config.TunModeItem.EnableTun = false;
+                StatusBarViewModel.EnableTun = false;
+            }
             await SysProxyHandler.UpdateSysProxy(_config, true);
             AppEvents.SysProxyChangeRequested.Publish(ESysProxyType.ForcedClear);
             RxSchedulers.MainThreadScheduler.Schedule(() =>
             {
                 IsConnected = false;
-                ConnectButtonText = "Connect";
+                ConnectButtonText = ResUI.menuConnect;
             });
             NoticeManager.Instance.SendMessage("[TOFU] Disconnected");
         }
