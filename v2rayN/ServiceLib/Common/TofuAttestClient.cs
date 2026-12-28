@@ -150,7 +150,7 @@ public static class TofuAttestClient
         {
             NoticeManager.Instance.SendMessage($"[TOFU-DBG] Disconnect ERROR: {ex.GetType().Name}: {ex.Message}");
         }
-
+    }
     public static void StopWatcher()
     {
         lock (WatchLock)
