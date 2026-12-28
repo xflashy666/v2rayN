@@ -129,34 +129,18 @@ public static class TofuAttestClient
             var sni = ResolveProfileSni(node);
             var (_, signFunc) = LoadOrCreateDeviceKey();
 
-            async Task<bool> TrySendDisconnect(bool tunnel)
-            {
-                try
-                {
-                    var chReq = JsonSerializer.Serialize(new { uuid });
-                    var (chCode, chBody) = await PostTofuJsonAsync(host, port, $"{prefix}/challenge", chReq, sni, useTunnel: tunnel, timeoutMs: 2500);
-                    if (chCode != 200) return false;
+            var chReq = JsonSerializer.Serialize(new { uuid });
+            var (chCode, chBody) = await PostTofuJsonAsync(host, port, $"{prefix}/challenge", chReq, sni, useTunnel: true, timeoutMs: 6000);
+            if (chCode != 200) return;
 
-                    using var chDoc = JsonDocument.Parse(chBody);
-                    if (!chDoc.RootElement.TryGetProperty("nonce", out var nonceProp)) return false;
-                    var nonce = nonceProp.GetString() ?? string.Empty;
-                    if (string.IsNullOrEmpty(nonce)) return false;
+            using var chDoc = JsonDocument.Parse(chBody);
+            if (!chDoc.RootElement.TryGetProperty("nonce", out var nonceProp)) return;
+            var nonce = nonceProp.GetString() ?? string.Empty;
+            if (string.IsNullOrEmpty(nonce)) return;
 
-                    var sigB64 = Convert.ToBase64String(signFunc(Encoding.UTF8.GetBytes($"{uuid}:{nonce}")));
-                    var discReq = JsonSerializer.Serialize(new { uuid, nonce, signature = sigB64 });
-                    var (discCode, _) = await PostTofuJsonAsync(host, port, $"{prefix}/disconnect", discReq, sni, useTunnel: tunnel, timeoutMs: 2500);
-                    return discCode == 200;
-                }
-                catch
-                {
-                    return false;
-                }
-            }
-
-            if (!await TrySendDisconnect(true))
-            {
-                await TrySendDisconnect(false);
-            }
+            var sigB64 = Convert.ToBase64String(signFunc(Encoding.UTF8.GetBytes($"{uuid}:{nonce}")));
+            var discReq = JsonSerializer.Serialize(new { uuid, nonce, signature = sigB64 });
+            await PostTofuJsonAsync(host, port, $"{prefix}/disconnect", discReq, sni, useTunnel: true, timeoutMs: 6000);
         }
         catch { }
     }
