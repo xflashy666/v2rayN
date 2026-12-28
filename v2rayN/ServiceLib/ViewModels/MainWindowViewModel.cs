@@ -891,6 +891,3 @@ public partial class MainWindowViewModel : MyReactiveObject
 
     #endregion Presets
 }
-
-    #endregion Presets
-}
