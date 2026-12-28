@@ -259,7 +259,7 @@ public partial class MainWindow
         }
         else
         {
-            await ViewModel.Reload();
+            await ViewModel.ConnectAsync();
             txtConDiscon.Text = ViewModel.IsConnected ? ServiceLib.Resx.ResUI.menuDisconnect : ServiceLib.Resx.ResUI.menuConnect;
         }
     }
