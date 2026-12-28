@@ -541,7 +541,7 @@ public static class TofuAttestClient
         TcpClient tcp;
         if (useTunnel)
         {
-            tcp = await ConnectSocks5TunnelAsync(host, port, cts.Token);
+            tcp = await ConnectSocks5TunnelAsync("127.0.0.1", port, cts.Token);
         }
         else
         {
