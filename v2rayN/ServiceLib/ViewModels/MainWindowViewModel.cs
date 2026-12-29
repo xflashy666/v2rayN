@@ -837,6 +837,10 @@ public partial class MainWindowViewModel : MyReactiveObject
 
         IsConnected = true;
         await StatusBarViewModel.EnsureGlobalRoutingAsync();
+        StatusBarViewModel.SetTunSilent(false);
+        await ConfigHandler.SaveConfig(_config);
+        await Reload();
+        await Task.Delay(1500);
         StatusBarViewModel.SetTunSilent(true);
         await ConfigHandler.SaveConfig(_config);
         AppEvents.SysProxyChangeRequested.Publish(ESysProxyType.ForcedChange);
