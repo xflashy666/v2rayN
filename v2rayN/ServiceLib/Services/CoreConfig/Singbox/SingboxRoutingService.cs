@@ -301,6 +301,10 @@ public partial class CoreConfigSingboxService
     private List<string> BuildRoutingDirectExe()
     {
         var directExeSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrEmpty(Environment.ProcessPath))
+        {
+            directExeSet.Add(Environment.ProcessPath);
+        }
 
         var allCoreInfo = CoreInfoManager.Instance.GetCoreInfo();
 
