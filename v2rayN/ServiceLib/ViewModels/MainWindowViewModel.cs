@@ -850,19 +850,13 @@ public partial class MainWindowViewModel : MyReactiveObject
             return;
         }
 
+        SetReloadEnabled(false);
         try
         {
-            if (_config.TunModeItem.EnableTun)
-            {
-                StatusBarViewModel.SetTunSilent(false);
-                await ConfigHandler.SaveConfig(_config);
-                await Reload();
-                await Task.Delay(5000);
-            }
-
-            SetReloadEnabled(false);
             await TofuAttestClient.DisconnectBeforeStopAsync();
             await CoreManager.Instance.CoreStop();
+            StatusBarViewModel.SetTunSilent(false);
+            await ConfigHandler.SaveConfig(_config);
             await SysProxyHandler.UpdateSysProxy(_config, true);
             AppEvents.SysProxyChangeRequested.Publish(ESysProxyType.ForcedClear);
             RxSchedulers.MainThreadScheduler.Schedule(() =>
