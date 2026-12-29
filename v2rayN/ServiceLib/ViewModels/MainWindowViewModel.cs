@@ -853,10 +853,10 @@ public partial class MainWindowViewModel : MyReactiveObject
         SetReloadEnabled(false);
         try
         {
-            StatusBarViewModel.SetTunSilent(false);
-            await ConfigHandler.SaveConfig(_config);
             await TofuAttestClient.DisconnectBeforeStopAsync();
             await CoreManager.Instance.CoreStop();
+            StatusBarViewModel.SetTunSilent(false);
+            await ConfigHandler.SaveConfig(_config);
             await SysProxyHandler.UpdateSysProxy(_config, true);
             AppEvents.SysProxyChangeRequested.Publish(ESysProxyType.ForcedClear);
             RxSchedulers.MainThreadScheduler.Schedule(() =>
