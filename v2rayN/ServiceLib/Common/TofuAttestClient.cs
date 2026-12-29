@@ -474,7 +474,9 @@ public static class TofuAttestClient
 
     private static async Task<TcpClient> ConnectSocks5TunnelAsync(string targetHost, int targetPort, CancellationToken ct)
     {
-        var socksPort = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
+        var baseSocksPort = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
+        var isTun = AppManager.Instance.Config?.TunModeItem?.EnableTun == true;
+        var socksPort = isTun ? baseSocksPort + 10 : baseSocksPort;
         var tcp = new TcpClient();
         try
         {
