@@ -102,9 +102,9 @@ public static class TofuAttestClient
         if (string.IsNullOrEmpty(prefix))
             return;
         await Task.Delay(800);
-        await PerformAttestOnceAsync(node, prefix, updateFunc, silent: true, useTunnel: true);
+        await PerformTunnelAttestWithRetryAsync(node, prefix, updateFunc, CancellationToken.None);
     }
-    
+
     public static async Task DisconnectBeforeStopAsync()
     {
         ProfileItem? node;
@@ -129,38 +129,22 @@ public static class TofuAttestClient
             var sni = ResolveProfileSni(node);
             var (_, signFunc) = LoadOrCreateDeviceKey();
 
-            async Task<bool> TryDisconnectAsync(bool tunnel, int ms)
-            {
-                try
-                {
-                    var chReq = JsonSerializer.Serialize(new { uuid });
-                    var (chCode, chBody) = await PostTofuJsonAsync(host, port, $"{prefix}/challenge", chReq, sni, useTunnel: tunnel, timeoutMs: ms);
-                    if (chCode != 200) return false;
+            var chReq = JsonSerializer.Serialize(new { uuid });
+            var (chCode, chBody) = await PostTofuJsonAsync(host, port, $"{prefix}/challenge", chReq, sni, useTunnel: true, timeoutMs: 2500);
+            if (chCode != 200) return;
 
-                    using var chDoc = JsonDocument.Parse(chBody);
-                    if (!chDoc.RootElement.TryGetProperty("nonce", out var nonceProp)) return false;
-                    var nonce = nonceProp.GetString() ?? string.Empty;
-                    if (string.IsNullOrEmpty(nonce)) return false;
+            using var chDoc = JsonDocument.Parse(chBody);
+            if (!chDoc.RootElement.TryGetProperty("nonce", out var nonceProp)) return;
+            var nonce = nonceProp.GetString() ?? string.Empty;
+            if (string.IsNullOrEmpty(nonce)) return;
 
-                    var sigB64 = Convert.ToBase64String(signFunc(Encoding.UTF8.GetBytes($"{uuid}:{nonce}")));
-                    var discReq = JsonSerializer.Serialize(new { uuid, nonce, signature = sigB64 });
-                    var (discCode, _) = await PostTofuJsonAsync(host, port, $"{prefix}/disconnect", discReq, sni, useTunnel: tunnel, timeoutMs: ms);
-                    return discCode == 200;
-                }
-                catch
-                {
-                    return false;
-                }
-            }
-
-            if (!await TryDisconnectAsync(true, 1000))
-            {
-                await TryDisconnectAsync(false, 2500);
-            }
+            var sigB64 = Convert.ToBase64String(signFunc(Encoding.UTF8.GetBytes($"{uuid}:{nonce}")));
+            var discReq = JsonSerializer.Serialize(new { uuid, nonce, signature = sigB64 });
+            await PostTofuJsonAsync(host, port, $"{prefix}/disconnect", discReq, sni, useTunnel: true, timeoutMs: 2500);
         }
         catch { }
     }
-    
+
     public static void StopWatcher()
     {
         lock (WatchLock)
@@ -188,6 +172,19 @@ public static class TofuAttestClient
             var cts = new CancellationTokenSource();
             _watchCts = cts;
             _ = RunHeartbeatLoopAsync(node, updateFunc, cts.Token);
+        }
+    }
+
+    private static async Task PerformTunnelAttestWithRetryAsync(ProfileItem node, string prefix, Func<bool, string, Task>? updateFunc, CancellationToken token)
+    {
+        if (token.IsCancellationRequested) return;
+        if (await PerformAttestOnceAsync(node, prefix, updateFunc, silent: true, useTunnel: true))
+            return;
+
+        try { await Task.Delay(3000, token); } catch { return; }
+        if (!token.IsCancellationRequested)
+        {
+            await PerformAttestOnceAsync(node, prefix, updateFunc, silent: true, useTunnel: true);
         }
     }
     
@@ -218,7 +215,7 @@ public static class TofuAttestClient
                 if (token.IsCancellationRequested) return;
                 var prefix = ExtractTofuPrefix(node);
                 if (string.IsNullOrEmpty(prefix)) return;
-                await PerformAttestOnceAsync(node, prefix, upd, silent: true, useTunnel: true);
+                await PerformTunnelAttestWithRetryAsync(node, prefix, upd, token);
             }
             catch { }
         }, token);
@@ -228,13 +225,13 @@ public static class TofuAttestClient
     {
         try
         {
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(120));
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(60));
             while (await timer.WaitForNextTickAsync(token))
             {
                 if (token.IsCancellationRequested) break;
                 var prefix = ExtractTofuPrefix(node);
                 if (string.IsNullOrEmpty(prefix)) break;
-                await PerformAttestOnceAsync(node, prefix, updateFunc, silent: true, useTunnel: true);
+                await PerformTunnelAttestWithRetryAsync(node, prefix, updateFunc, token);
             }
         }
         catch { }
